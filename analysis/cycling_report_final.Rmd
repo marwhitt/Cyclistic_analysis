@@ -1,0 +1,156 @@
+---
+title: "Cyclistic Ride Analysis 2019–2020"
+author: "Marvyn Whittaker"
+date: "2025-09-24"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+
+
+## 1. Load and standardize data
+
+```{r Data Preparation}
+library(tidyverse)
+library(lubridate)
+library(scales)
+library(readxl)
+# load 2019 and 2020 data
+# Source: Divvy public trip data (2019-Q1, 2020-Q1). Raw files are not
+# tracked in this repository; download them from the Divvy trip data portal
+# and place them in the data/ folder alongside this report.
+R_19_cycling_ReF_ <- read_excel("data/R_19_cycling(ReF).xlsx")
+R_20_cycling_ReF_ <- read_excel("data/R_20_cycling(ReF).xlsx")
+
+# Standardize columns
+R_2020_formatted <- R_20_cycling_ReF_ %>%
+  rename(
+    trip_id = ride_id, start_time = started_at, end_time = ended_at,
+    from_station_id = start_station_id, to_station_id = end_station_id,
+    from_station_name = start_station_name, to_station_name = end_station_name,
+    usertype = member_casual
+  )
+
+R_19_cycling_ReF_$trip_id <- as.character(R_19_cycling_ReF_$trip_id)
+
+# Ensure types are consistent
+tz_local <- "America/Chicago"
+
+R_2019_formatted <- R_19_cycling_ReF_ %>%
+  mutate(
+    trip_id = as.character(trip_id),
+    start_time = ymd_hms(as.POSIXct(start_time), tz = tz_local),
+    end_time   = ymd_hms(as.POSIXct(end_time), tz = tz_local),
+    from_station_id = as.numeric(from_station_id),
+    to_station_id   = as.numeric(to_station_id),
+    usertype        = as.character(usertype),
+    ride_length     = as.numeric(difftime(end_time, start_time, units = "mins"))
+  )
+
+R_2020_formatted <- R_2020_formatted %>%
+  mutate(
+    trip_id = as.character(trip_id),
+    start_time = ymd_hms(as.POSIXct(start_time), tz = tz_local),
+    end_time   = ymd_hms(as.POSIXct(end_time), tz = tz_local),
+    from_station_id = as.numeric(from_station_id),
+    to_station_id   = as.numeric(to_station_id),
+    usertype        = as.character(usertype),
+    ride_length     = as.numeric(difftime(end_time, start_time, units = "mins"))
+  )
+
+# Combine years, add day of week, and clean rides:
+# remove non-positive durations and rides over 24 hours
+all_trips <- bind_rows(R_2019_formatted, R_2020_formatted) %>%
+  mutate(day_of_week = wday(start_time, label = TRUE, abbr = FALSE)) %>%
+  filter(ride_length > 0 & ride_length < 1440)
+```
+
+
+
+## 2. Summary statistics
+```{R Summary Statistics}
+summary_stats <- all_trips %>%
+  group_by(usertype) %>%
+  summarise(
+    mean_ride = mean(ride_length),
+    median_ride = median(ride_length),
+    max_ride = max(ride_length),
+    min_ride = min(ride_length),
+    .groups = "drop"
+  )
+summary_stats
+```
+
+
+
+```{R Weekly Usage Patterns}
+weekly_usage <- all_trips %>%
+  group_by(usertype, day_of_week) %>%
+  summarise(
+    avg_ride = mean(ride_length),
+    total_rides = n(),
+    .groups = "drop"
+  )
+
+weekly_usage
+```
+
+
+
+## 3. Visuals
+
+### Total rides by day of week
+```{R total-rides-by-day}
+ggplot(weekly_usage, aes(x = day_of_week, y = total_rides, fill = usertype)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = comma) +
+  labs(title = "Total Rides by Day of Week",
+       x = "Day", y = "Ride Count")
+```
+
+
+
+### Ride length distribution by user type
+Bins are 5 minutes wide. Y axis uses standard number formatting.
+
+```{R length-distribution}
+ggplot(all_trips, aes(x = ride_length, fill = usertype)) +
+  geom_histogram(binwidth = 5, position = "identity", alpha = 0.6) +
+  scale_x_continuous(limits = c(0, 120)) +
+  scale_y_continuous(labels = comma) +
+  labs(title = "Ride Length Distribution by User Type",
+       x = "Ride Length (minutes)", y = "Count") +
+  theme_minimal()
+```
+
+
+
+### Average ride length by day
+```{R avg-ride-by-length-of-day}
+ggplot(weekly_usage, aes(x = day_of_week, y = avg_ride, color = usertype, group = usertype)) +
+  geom_line(linewidth = 1.2) +
+  labs(title = "Average Ride Length by Day",
+       x = "Day", y = "Avg Ride Length (min)")
+```
+
+
+## 4. Key takeaways
+
+- Members cluster around shorter rides in the 5–20 minute band.
+- Casual riders show longer average durations, especially on weekends.
+- The >24 hour filter removes erroneous outliers that would otherwise distort the histogram.
+
+
+
+## 5. Session information
+
+```{r session-info}
+sessionInfo()
+```
+
+
